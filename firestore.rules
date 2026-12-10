@@ -1,0 +1,99 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isDateKey(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isText(value, max) {
+      return value is string && value.size() >= 1 && value.size() <= max;
+    }
+
+    function isOptionalText(data, field, max) {
+      return data.get(field, '') is string && data.get(field, '').size() <= max;
+    }
+
+    function isAmount(value) {
+      return value is number && value > 0 && value <= 100000000;
+    }
+
+    function isMinutes(value) {
+      return value is number && value >= 1 && value <= 1440;
+    }
+
+    function validTransaction(d) {
+      return d.type in ['income', 'expense']
+        && isAmount(d.amount)
+        && isText(d.title, 100)
+        && isText(d.category, 40)
+        && isDateKey(d.date)
+        && isOptionalText(d, 'description', 500)
+        && isOptionalText(d, 'paymentMethod', 40);
+    }
+
+    function validExercise(d) {
+      return isText(d.name, 80)
+        && d.type in ['Walking', 'Running', 'Gym', 'Cycling', 'Yoga', 'Other']
+        && isMinutes(d.durationMinutes)
+        && isDateKey(d.date)
+        && isOptionalText(d, 'notes', 500);
+    }
+
+    function validSession(d) {
+      return isText(d.subjectId, 100)
+        && isText(d.subjectName, 80)
+        && isText(d.topic, 120)
+        && isMinutes(d.durationMinutes)
+        && isDateKey(d.date)
+        && d.completed is bool
+        && isOptionalText(d, 'notes', 500);
+    }
+
+    function validSubject(d) {
+      return isText(d.name, 60) && isOptionalText(d, 'color', 20);
+    }
+
+    function validSettings(d) {
+      return (!('currency' in d) || d.currency in ['INR', 'USD', 'EUR', 'GBP'])
+        && (!('dailyStudyTarget' in d) || (d.dailyStudyTarget is number && d.dailyStudyTarget >= 0 && d.dailyStudyTarget <= 1440))
+        && (!('dailyExerciseTarget' in d) || (d.dailyExerciseTarget is number && d.dailyExerciseTarget >= 0 && d.dailyExerciseTarget <= 1440))
+        && (!('monthlyBudget' in d) || (d.monthlyBudget is number && d.monthlyBudget >= 0 && d.monthlyBudget <= 100000000));
+    }
+
+    match /users/{userId} {
+      allow read, create, update, delete: if isOwner(userId);
+
+      match /transactions/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validTransaction(request.resource.data);
+      }
+
+      match /exercises/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validExercise(request.resource.data);
+      }
+
+      match /studySessions/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validSession(request.resource.data);
+      }
+
+      match /subjects/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validSubject(request.resource.data);
+      }
+
+      match /settings/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validSettings(request.resource.data);
+      }
+    }
+    // Any path not matched above is denied by default.
+  }
+}
